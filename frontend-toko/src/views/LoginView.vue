@@ -6,7 +6,7 @@ import api from '../utils/api.js'
 const router = useRouter()
 
 // Default isi email & password
-const email = ref('admin@example.com')
+const email = ref('admin@gmail.com')
 const password = ref('password')
 const errorMsg = ref('')
 const loading = ref(false)

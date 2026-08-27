@@ -3,18 +3,18 @@ import { ref, onMounted, computed } from 'vue'
 import AdminLayout from '../components/AdminLayout.vue'
 import api from '../utils/api.js'
 
-const pesanans  = ref([])
+const pesanans   = ref([])
 const pelanggans = ref([])
-const produks   = ref([])
-const loading   = ref(true)
-const saving    = ref(false)
-const searchQuery = ref('')
+const produks    = ref([])
+const loading    = ref(true)
+const saving     = ref(false)
+const loadingDetail = ref(false)
+const search     = ref('')
 
 const showForm   = ref(false)
 const isEdit     = ref(false)
 const showDetail = ref(false)
-const detailPesanan = ref(null)
-const loadingDetail = ref(false)
+const detail     = ref(null)
 
 const form = ref({
   id_pesanan: null,
@@ -23,338 +23,232 @@ const form = ref({
   items: [{ id_produk: '', jumlah: 1 }],
 })
 
-// ——— Computed ———
-
-const filteredPesanans = computed(() => {
-  if (!searchQuery.value) return pesanans.value
-  const q = searchQuery.value.toLowerCase()
-  return pesanans.value.filter(p =>
-    p.pelanggan?.nama_pelanggan?.toLowerCase().includes(q) ||
-    String(p.id_pesanan).includes(q)
-  )
+// ── computed ──
+const filtered = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return q
+    ? pesanans.value.filter(p => p.pelanggan?.nama_pelanggan?.toLowerCase().includes(q))
+    : pesanans.value
 })
-
-// ——— Helpers ———
-
-const todayDate = () => new Date().toISOString().split('T')[0]
-
-const formatDate = (d) => {
-  if (!d) return '-'
-  return new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
-}
-
-const formatRupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID')
-
-const totalPesanan = (produkList) => {
-  if (!produkList?.length) return 0
-  return produkList.reduce((sum, p) => sum + p.harga_barang * p.pivot.jumlah, 0)
-}
-
-const subtotalItem = (item) => {
-  const prod = produks.value.find(p => p.id === Number(item.id_produk))
-  return prod ? prod.harga_barang * item.jumlah : 0
-}
 
 const formTotal = computed(() =>
-  form.value.items.reduce((sum, item) => sum + subtotalItem(item), 0)
+  form.value.items.reduce((s, item) => {
+    const p = produks.value.find(x => x.id === Number(item.id_produk))
+    return s + (p ? p.harga_barang * item.jumlah : 0)
+  }, 0)
 )
 
-// ——— Fetch ———
+// ── helpers ──
+const today   = () => new Date().toISOString().split('T')[0]
+const rupiah  = (n) => 'Rp\u00a0' + Number(n || 0).toLocaleString('id-ID')
+const fmtDate = (d) => d ? new Date(d).toLocaleDateString('id-ID', { day:'2-digit', month:'short', year:'numeric' }) : '-'
+const total   = (list) => (list || []).reduce((s, p) => s + p.harga_barang * p.pivot.jumlah, 0)
 
-const fetchPesanan = async () => {
+// ── fetch ──
+async function loadPesanan() {
   loading.value = true
-  try {
-    const res = await api.get('/pesanan')
-    pesanans.value = res.data.data
-  } catch (e) { console.error(e) }
+  try { pesanans.value = (await api.get('/pesanan')).data.data }
+  catch (e) { console.error(e) }
   finally { loading.value = false }
 }
-
-const fetchPelanggan = async () => {
-  try {
-    const res = await api.get('/pelanggan')
-    pelanggans.value = res.data.data
-  } catch (e) { console.error(e) }
+async function loadSupport() {
+  const [rp, rk] = await Promise.all([api.get('/pelanggan'), api.get('/produk')])
+  pelanggans.value = rp.data.data
+  produks.value    = rk.data.data
 }
+onMounted(() => { loadPesanan(); loadSupport() })
 
-const fetchProduk = async () => {
-  try {
-    const res = await api.get('/produk')
-    produks.value = res.data.data
-  } catch (e) { console.error(e) }
-}
+// ── form ──
+function addItem()   { form.value.items.push({ id_produk: '', jumlah: 1 }) }
+function rmItem(i)   { if (form.value.items.length > 1) form.value.items.splice(i, 1) }
 
-onMounted(() => {
-  fetchPesanan()
-  fetchPelanggan()
-  fetchProduk()
-})
-
-// ——— Form Items ———
-
-const addItem = () => form.value.items.push({ id_produk: '', jumlah: 1 })
-
-const removeItem = (i) => {
-  if (form.value.items.length > 1) form.value.items.splice(i, 1)
-}
-
-// ——— CRUD ———
-
-const openAddForm = () => {
+function openAdd() {
   isEdit.value = false
   form.value = {
     id_pesanan: null,
     id_pelanggan: pelanggans.value[0]?.id_pelanggan || '',
-    tanggal: todayDate(),
+    tanggal: today(),
     items: [{ id_produk: produks.value[0]?.id || '', jumlah: 1 }],
   }
   showForm.value = true
 }
 
-const openEditForm = (pesanan) => {
+function openEdit(pesanan) {
   isEdit.value = true
   form.value = {
-    id_pesanan: pesanan.id_pesanan,
+    id_pesanan:   pesanan.id_pesanan,
     id_pelanggan: pesanan.id_pelanggan,
-    tanggal: pesanan.tanggal,
-    items: pesanan.produk.map(p => ({ id_produk: p.id, jumlah: p.pivot.jumlah })),
+    tanggal:      pesanan.tanggal,
+    items:        pesanan.produk.map(p => ({ id_produk: p.id, jumlah: p.pivot.jumlah })),
   }
   showForm.value = true
 }
 
-const openDetail = async (pesanan) => {
-  loadingDetail.value = true
+async function openDetail(pesanan) {
   showDetail.value = true
-  detailPesanan.value = null
-  try {
-    const res = await api.get(`/pesanan/${pesanan.id_pesanan}`)
-    detailPesanan.value = res.data.data
-  } catch { alert('Gagal memuat detail pesanan') }
+  detail.value     = null
+  loadingDetail.value = true
+  try { detail.value = (await api.get(`/pesanan/${pesanan.id_pesanan}`)).data.data }
+  catch { alert('Gagal memuat detail') }
   finally { loadingDetail.value = false }
 }
 
-const savePesanan = async () => {
+async function save() {
   if (form.value.items.some(i => !i.id_produk || i.jumlah < 1)) {
-    alert('Lengkapi semua item produk dan jumlahnya.')
-    return
+    alert('Lengkapi semua item.'); return
   }
   saving.value = true
   try {
-    const payload = {
-      id_pelanggan: form.value.id_pelanggan,
-      tanggal: form.value.tanggal,
-      items: form.value.items,
-    }
-    if (isEdit.value) {
-      await api.put(`/pesanan/${form.value.id_pesanan}`, payload)
-    } else {
-      await api.post('/pesanan', payload)
-    }
+    const payload = { id_pelanggan: form.value.id_pelanggan, tanggal: form.value.tanggal, items: form.value.items }
+    if (isEdit.value) await api.put(`/pesanan/${form.value.id_pesanan}`, payload)
+    else              await api.post('/pesanan', payload)
     showForm.value = false
-    fetchPesanan()
+    loadPesanan()
   } catch (e) {
-    alert('Gagal menyimpan: ' + (e.response?.data?.message || e.message))
+    alert(e.response?.data?.message || 'Gagal menyimpan')
   } finally {
     saving.value = false
   }
 }
 
-const hapusPesanan = async (id) => {
-  if (confirm('Yakin ingin menghapus pesanan ini?')) {
-    try {
-      await api.delete(`/pesanan/${id}`)
-      fetchPesanan()
-    } catch (e) {
-      alert(e.response?.data?.message || 'Gagal menghapus pesanan')
-    }
-  }
+async function remove(id) {
+  if (!confirm('Hapus pesanan ini?')) return
+  try { await api.delete(`/pesanan/${id}`); loadPesanan() }
+  catch (e) { alert(e.response?.data?.message || 'Gagal menghapus') }
 }
-
-const produkNama = (id) => produks.value.find(p => p.id === Number(id))?.nama_barang || '-'
 </script>
 
 <template>
   <AdminLayout>
     <div class="fade-in">
 
-      <!-- Page Header -->
-      <div class="page-header">
+      <!-- Header -->
+      <div class="page-head">
         <div>
           <h2 class="page-title">Pesanan</h2>
-          <p class="page-subtitle">Kelola semua transaksi pesanan</p>
+          <p class="page-desc">{{ pesanans.length }} transaksi tercatat</p>
         </div>
-        <button v-if="!showForm" @click="openAddForm" class="btn btn-primary">
-          <span>+</span> Tambah Pesanan
-        </button>
+        <button v-if="!showForm" @click="openAdd" class="btn btn-primary">Tambah Pesanan</button>
       </div>
 
-      <!-- ——— Form Card ——— -->
-      <transition name="slide-down">
-        <div v-if="showForm" class="form-card">
-          <div class="form-card-header">
-            <div class="form-card-icon">{{ isEdit ? '✏️' : '🛒' }}</div>
-            <div>
-              <h3 class="form-card-title">{{ isEdit ? 'Edit Pesanan' : 'Buat Pesanan Baru' }}</h3>
-              <p class="form-card-sub">Pilih pelanggan, tanggal, dan tambahkan produk</p>
-            </div>
+      <!-- Form -->
+      <transition name="drop">
+        <div v-if="showForm" class="card form-card">
+          <div class="card-head">
+            <span class="card-label">{{ isEdit ? 'Edit Pesanan' : 'Pesanan Baru' }}</span>
+            <button class="icon-btn" @click="showForm = false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
           </div>
 
-          <form @submit.prevent="savePesanan" class="form-body">
-            <!-- Row 1: pelanggan + tanggal -->
+          <form @submit.prevent="save" class="card-body">
             <div class="grid grid-cols-2">
               <div class="form-group">
-                <label class="form-label">Pelanggan <span class="required">*</span></label>
+                <label class="form-label">Pelanggan</label>
                 <select v-model="form.id_pelanggan" class="form-control" required>
-                  <option value="" disabled>-- Pilih Pelanggan --</option>
+                  <option value="" disabled>Pilih pelanggan…</option>
                   <option v-for="p in pelanggans" :key="p.id_pelanggan" :value="p.id_pelanggan">
                     {{ p.nama_pelanggan }}
                   </option>
                 </select>
               </div>
               <div class="form-group">
-                <label class="form-label">Tanggal <span class="required">*</span></label>
+                <label class="form-label">Tanggal</label>
                 <input type="date" v-model="form.tanggal" class="form-control" required>
               </div>
             </div>
 
             <!-- Items -->
-            <div class="items-section">
-              <div class="items-header">
-                <span class="items-title">Item Produk</span>
-                <button type="button" @click="addItem" class="add-item-btn">+ Tambah Baris</button>
+            <div class="items-box">
+              <div class="items-top">
+                <span class="items-label">Item Produk</span>
+                <button type="button" @click="addItem" class="add-btn">+ Tambah baris</button>
               </div>
 
-              <div class="items-list">
-                <div
-                  v-for="(item, index) in form.items"
-                  :key="index"
-                  class="item-row"
-                >
-                  <div class="item-number">{{ index + 1 }}</div>
-
-                  <div class="form-group" style="flex: 1; margin: 0;">
-                    <select v-model="item.id_produk" class="form-control" required>
-                      <option value="" disabled>-- Pilih Produk --</option>
-                      <option v-for="prod in produks" :key="prod.id" :value="prod.id">
-                        {{ prod.nama_barang }}
-                      </option>
-                    </select>
+              <div class="items-body">
+                <div v-for="(item, idx) in form.items" :key="idx" class="item-row">
+                  <span class="item-num">{{ idx + 1 }}</span>
+                  <select v-model="item.id_produk" class="form-control" required>
+                    <option value="" disabled>Pilih produk…</option>
+                    <option v-for="prod in produks" :key="prod.id" :value="prod.id">
+                      {{ prod.nama_barang }} — {{ rupiah(prod.harga_barang) }}
+                    </option>
+                  </select>
+                  <div class="qty-group">
+                    <label class="form-label" style="margin:0 0 .2rem">Qty</label>
+                    <input type="number" v-model.number="item.jumlah" class="form-control qty-inp" min="1" required>
                   </div>
-
-                  <div style="display: flex; flex-direction: column; gap: 0.2rem;">
-                    <span style="font-size: 0.75rem; color: var(--text-muted);">Jumlah</span>
-                    <input
-                      type="number"
-                      v-model.number="item.jumlah"
-                      class="form-control"
-                      min="1"
-                      required
-                      style="width: 88px;"
-                    >
-                  </div>
-
-                  <div class="item-subtotal">
-                    <span style="font-size: 0.75rem; color: var(--text-muted);">Subtotal</span>
-                    <span style="font-size: 0.875rem; font-weight: 600; color: var(--primary-color);">
-                      {{ formatRupiah(subtotalItem(item)) }}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    @click="removeItem(index)"
-                    class="remove-btn"
-                    :disabled="form.items.length === 1"
-                    title="Hapus baris"
-                  >✕</button>
+                  <button type="button" @click="rmItem(idx)" class="rm-btn" :disabled="form.items.length === 1">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
                 </div>
               </div>
 
-              <!-- Total Preview -->
-              <div class="total-preview">
-                <span class="text-muted">Total Pesanan</span>
-                <span class="total-amount">{{ formatRupiah(formTotal) }}</span>
+              <div class="items-total">
+                <span class="items-total-label">Total</span>
+                <span class="items-total-val">{{ rupiah(formTotal) }}</span>
               </div>
             </div>
 
-            <div class="form-actions">
+            <div class="form-foot">
               <button type="button" @click="showForm = false" class="btn btn-secondary">Batal</button>
               <button type="submit" class="btn btn-primary" :disabled="saving">
-                <span v-if="saving">Menyimpan...</span>
-                <span v-else>{{ isEdit ? 'Simpan Perubahan' : 'Buat Pesanan' }}</span>
+                {{ saving ? 'Menyimpan...' : (isEdit ? 'Simpan' : 'Buat Pesanan') }}
               </button>
             </div>
           </form>
         </div>
       </transition>
 
-      <!-- ——— Table Card ——— -->
-      <div class="table-card">
-        <div class="table-toolbar">
-          <div class="search-box">
-            <span class="search-icon">🔍</span>
-            <input
-              v-model="searchQuery"
-              type="text"
-              placeholder="Cari nama pelanggan..."
-              class="search-input"
-            >
+      <!-- Table -->
+      <div class="card">
+        <div class="card-toolbar">
+          <div class="search-wrap">
+            <svg class="search-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input v-model="search" class="search-inp" placeholder="Cari nama pelanggan…">
           </div>
-          <div class="table-meta text-muted">{{ filteredPesanans.length }} pesanan</div>
+          <span class="tbl-count">{{ filtered.length }} data</span>
         </div>
 
-        <div v-if="loading" class="empty-state">
+        <div v-if="loading" class="empty">
           <div class="spinner"></div>
-          <p class="text-muted">Memuat data...</p>
+          <span>Memuat data…</span>
         </div>
 
         <div v-else class="table-responsive">
           <table>
             <thead>
               <tr>
-                <th style="width: 60px;">#</th>
+                <th style="width:48px">No</th>
                 <th>Pelanggan</th>
                 <th>Tanggal</th>
                 <th>Item</th>
                 <th>Total</th>
-                <th style="text-align: right; width: 230px;">Aksi</th>
+                <th style="width:180px; text-align:right">Aksi</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="pesanan in filteredPesanans" :key="pesanan.id_pesanan">
-                <td class="text-muted" style="font-size: 0.85rem;">{{ pesanan.id_pesanan }}</td>
+              <tr v-for="(ps, i) in filtered" :key="ps.id_pesanan">
+                <td class="row-no">{{ i + 1 }}</td>
+                <td class="row-name">{{ ps.pelanggan?.nama_pelanggan || '-' }}</td>
+                <td class="row-sub">{{ fmtDate(ps.tanggal) }}</td>
                 <td>
-                  <div class="d-flex align-center gap-2">
-                    <div class="avatar-order">🛒</div>
-                    <div>
-                      <strong>{{ pesanan.pelanggan?.nama_pelanggan || '-' }}</strong>
-                    </div>
-                  </div>
+                  <span class="chip">{{ ps.produk?.length || 0 }} produk</span>
                 </td>
+                <td class="row-total">{{ rupiah(total(ps.produk)) }}</td>
                 <td>
-                  <span class="date-badge">{{ formatDate(pesanan.tanggal) }}</span>
-                </td>
-                <td>
-                  <span class="count-badge">{{ pesanan.produk?.length || 0 }} produk</span>
-                </td>
-                <td>
-                  <strong style="color: var(--primary-color);">
-                    {{ formatRupiah(totalPesanan(pesanan.produk)) }}
-                  </strong>
-                </td>
-                <td style="text-align: right;">
-                  <div class="d-flex gap-2" style="justify-content: flex-end;">
-                    <button @click="openDetail(pesanan)" class="action-btn detail-btn">Detail</button>
-                    <button @click="openEditForm(pesanan)" class="action-btn edit-btn">Edit</button>
-                    <button @click="hapusPesanan(pesanan.id_pesanan)" class="action-btn delete-btn">Hapus</button>
+                  <div class="d-flex gap-2" style="justify-content:flex-end">
+                    <button @click="openDetail(ps)" class="tbl-btn">Detail</button>
+                    <button @click="openEdit(ps)"   class="tbl-btn">Edit</button>
+                    <button @click="remove(ps.id_pesanan)" class="tbl-btn tbl-btn-danger">Hapus</button>
                   </div>
                 </td>
               </tr>
-              <tr v-if="filteredPesanans.length === 0">
+              <tr v-if="!filtered.length">
                 <td colspan="6">
-                  <div class="empty-state">
-                    <span style="font-size: 2.5rem;">🛒</span>
-                    <p class="text-muted">{{ searchQuery ? 'Tidak ada hasil pencarian.' : 'Belum ada data pesanan.' }}</p>
+                  <div class="empty">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--text-3)" stroke-linecap="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                    <span>{{ search ? 'Tidak ditemukan.' : 'Belum ada pesanan.' }}</span>
                   </div>
                 </td>
               </tr>
@@ -364,77 +258,63 @@ const produkNama = (id) => produks.value.find(p => p.id === Number(id))?.nama_ba
       </div>
     </div>
 
-    <!-- ——— Modal Detail ——— -->
+    <!-- Modal Detail -->
     <transition name="modal-fade">
-      <div v-if="showDetail" class="modal-overlay" @click.self="showDetail = false">
-        <div class="modal-box">
-          <!-- Modal Header -->
-          <div class="modal-header">
+      <div v-if="showDetail" class="overlay" @click.self="showDetail = false">
+        <div class="modal">
+          <div class="modal-head">
             <div>
-              <h3 class="modal-title">Detail Pesanan</h3>
-              <p v-if="detailPesanan" class="modal-sub">#{{ detailPesanan.id_pesanan }} · {{ formatDate(detailPesanan.tanggal) }}</p>
+              <p class="modal-title">Detail Pesanan</p>
+              <p v-if="detail" class="modal-sub"># {{ detail.id_pesanan }} &middot; {{ fmtDate(detail.tanggal) }}</p>
             </div>
-            <button @click="showDetail = false" class="modal-close">✕</button>
+            <button class="icon-btn" @click="showDetail = false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
           </div>
 
-          <!-- Modal Body -->
           <div class="modal-body">
-            <!-- Loading -->
-            <div v-if="loadingDetail" class="empty-state">
-              <div class="spinner"></div>
-              <p class="text-muted">Memuat detail...</p>
+            <div v-if="loadingDetail" class="empty">
+              <div class="spinner"></div><span>Memuat…</span>
             </div>
-
-            <template v-else-if="detailPesanan">
-              <!-- Info Pelanggan -->
-              <div class="detail-info">
-                <div class="detail-info-item">
-                  <span class="detail-label">Pelanggan</span>
-                  <span class="detail-value">{{ detailPesanan.pelanggan?.nama_pelanggan }}</span>
+            <template v-else-if="detail">
+              <div class="detail-meta">
+                <div class="meta-item">
+                  <span class="meta-key">Pelanggan</span>
+                  <span class="meta-val">{{ detail.pelanggan?.nama_pelanggan }}</span>
                 </div>
-                <div class="detail-info-item">
-                  <span class="detail-label">Tanggal</span>
-                  <span class="detail-value">{{ formatDate(detailPesanan.tanggal) }}</span>
+                <div class="meta-item">
+                  <span class="meta-key">Tanggal</span>
+                  <span class="meta-val">{{ fmtDate(detail.tanggal) }}</span>
                 </div>
               </div>
 
-              <!-- Tabel Produk -->
-              <div class="detail-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Produk</th>
-                      <th style="text-align: center; width: 80px;">Qty</th>
-                      <th style="text-align: right;">Harga</th>
-                      <th style="text-align: right;">Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="p in detailPesanan.produk" :key="p.id">
-                      <td><strong>{{ p.nama_barang }}</strong></td>
-                      <td style="text-align: center;">
-                        <span class="qty-chip">× {{ p.pivot.jumlah }}</span>
-                      </td>
-                      <td style="text-align: right; color: var(--text-muted); font-size: 0.875rem;">
-                        {{ formatRupiah(p.harga_barang) }}
-                      </td>
-                      <td style="text-align: right; font-weight: 600;">
-                        {{ formatRupiah(p.harga_barang * p.pivot.jumlah) }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <table class="detail-tbl">
+                <thead>
+                  <tr>
+                    <th>Produk</th>
+                    <th style="text-align:center; width:60px">Qty</th>
+                    <th style="text-align:right">Harga</th>
+                    <th style="text-align:right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="p in detail.produk" :key="p.id">
+                    <td>{{ p.nama_barang }}</td>
+                    <td style="text-align:center; color:var(--text-2)">{{ p.pivot.jumlah }}</td>
+                    <td style="text-align:right; color:var(--text-2); font-size:.85rem">{{ rupiah(p.harga_barang) }}</td>
+                    <td style="text-align:right; font-weight:600">{{ rupiah(p.harga_barang * p.pivot.jumlah) }}</td>
+                  </tr>
+                </tbody>
+              </table>
 
-              <!-- Total Row -->
-              <div class="modal-total">
-                <span>Total Pembayaran</span>
-                <span class="modal-total-amount">{{ formatRupiah(totalPesanan(detailPesanan.produk)) }}</span>
+              <div class="detail-total">
+                <span>Total</span>
+                <span class="detail-total-val">{{ rupiah(total(detail.produk)) }}</span>
               </div>
             </template>
           </div>
 
-          <div class="modal-footer">
+          <div class="modal-foot">
             <button @click="showDetail = false" class="btn btn-secondary">Tutup</button>
           </div>
         </div>
@@ -444,363 +324,210 @@ const produkNama = (id) => produks.value.find(p => p.id === Number(id))?.nama_ba
 </template>
 
 <style scoped>
-/* ——— Page Header ——— */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.75rem;
-}
-.page-title {
-  font-size: 1.5rem;
-  font-weight: 700;
-  margin: 0 0 0.2rem;
-  background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-.page-subtitle { font-size: 0.875rem; color: var(--text-muted); margin: 0; }
+/* page */
+.page-head  { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.5rem; }
+.page-title { font-size:1.25rem; font-weight:700; color:var(--text); margin:0 0 .15rem; }
+.page-desc  { font-size:.8125rem; color:var(--text-2); margin:0; }
 
-/* ——— Form Card ——— */
-.form-card {
-  background: var(--bg-surface);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-md);
-  margin-bottom: 1.5rem;
-  overflow: hidden;
+/* card */
+.card {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-xs);
+  overflow:hidden;
+  margin-bottom:1.25rem;
 }
-.form-card-header {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1.25rem 1.5rem;
-  background: linear-gradient(135deg, rgba(99,102,241,0.06), rgba(236,72,153,0.04));
-  border-bottom: 1px solid var(--border-color);
-}
-.form-card-icon { font-size: 1.5rem; }
-.form-card-title { font-size: 1rem; font-weight: 600; margin: 0 0 0.1rem; }
-.form-card-sub { font-size: 0.8rem; color: var(--text-muted); margin: 0; }
-.form-body { padding: 1.5rem; }
-.required { color: #ef4444; margin-left: 2px; }
+.form-card { margin-bottom:1.25rem; }
 
-/* Items Section */
-.items-section {
-  margin-top: 0.5rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+.card-head {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:.875rem 1.25rem;
+  border-bottom:1px solid var(--border);
+  background:var(--surface-2);
 }
-.items-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.75rem 1rem;
-  background: var(--bg-light);
-  border-bottom: 1px solid var(--border-color);
-}
-.items-title { font-size: 0.875rem; font-weight: 600; color: var(--text-dark); }
-.add-item-btn {
-  font-size: 0.8rem;
-  padding: 0.3rem 0.75rem;
-  border-radius: 6px;
-  background: rgba(99,102,241,0.1);
-  color: var(--primary-color);
-  border: 1px solid rgba(99,102,241,0.2);
-  cursor: pointer;
-  font-family: inherit;
-  font-weight: 500;
-  transition: var(--transition);
-}
-.add-item-btn:hover { background: rgba(99,102,241,0.18); }
+.card-label { font-size:.875rem; font-weight:600; color:var(--text); }
+.card-body  { padding:1.25rem; }
 
-.items-list { padding: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.icon-btn {
+  width:28px; height:28px; border-radius:var(--radius-md);
+  display:flex; align-items:center; justify-content:center;
+  background:transparent; border:1px solid var(--border); color:var(--text-2);
+  transition:background var(--transition);
+}
+.icon-btn:hover { background:var(--surface-2); }
+
+/* form footer */
+.form-foot {
+  display:flex; gap:.5rem; justify-content:flex-end;
+  padding-top:1rem; margin-top:.5rem;
+  border-top:1px solid var(--border);
+}
+
+/* items builder */
+.items-box {
+  border:1px solid var(--border);
+  border-radius:var(--radius-md);
+  overflow:hidden;
+  margin-bottom:.25rem;
+}
+.items-top {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:.625rem 1rem;
+  background:var(--surface-2);
+  border-bottom:1px solid var(--border);
+}
+.items-label { font-size:.8125rem; font-weight:600; color:var(--text); }
+.add-btn {
+  font-size:.78rem; font-weight:500; padding:.25rem .625rem;
+  border-radius:var(--radius-sm); border:1px solid var(--primary-border);
+  background:var(--primary-light); color:var(--primary); cursor:pointer;
+  font-family:inherit; transition:background var(--transition);
+}
+.add-btn:hover { background:#dbeafe; }
+
+.items-body { padding:.75rem; display:flex; flex-direction:column; gap:.5rem; }
+
 .item-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem;
-  background: var(--bg-light);
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
+  display:flex; align-items:center; gap:.625rem;
+  padding:.625rem .75rem;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:var(--radius-md);
 }
-.item-number {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: rgba(99,102,241,0.12);
-  color: var(--primary-color);
-  font-size: 0.75rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+.item-num {
+  width:22px; height:22px; border-radius:50%;
+  background:var(--border); color:var(--text-2);
+  font-size:.7rem; font-weight:700;
+  display:flex; align-items:center; justify-content:center;
+  flex-shrink:0;
 }
-.item-subtotal {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 110px;
-  text-align: right;
+.qty-group { display:flex; flex-direction:column; }
+.qty-inp   { width:72px; }
+.rm-btn {
+  width:26px; height:26px; border-radius:var(--radius-sm); flex-shrink:0;
+  background:var(--danger-light); border:1px solid var(--danger-border);
+  color:var(--danger); display:flex; align-items:center; justify-content:center;
+  transition:background var(--transition);
 }
-.remove-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: rgba(239,68,68,0.08);
-  color: #ef4444;
-  border: 1px solid rgba(239,68,68,0.2);
-  cursor: pointer;
-  font-size: 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: var(--transition);
-  flex-shrink: 0;
-}
-.remove-btn:hover:not(:disabled) { background: rgba(239,68,68,0.18); }
-.remove-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.rm-btn:hover:not(:disabled) { background:#fee2e2; }
+.rm-btn:disabled { opacity:.35; cursor:not-allowed; }
 
-.total-preview {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.875rem 1rem;
-  background: linear-gradient(135deg, rgba(99,102,241,0.06), rgba(236,72,153,0.04));
-  border-top: 1px solid var(--border-color);
+.items-total {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:.625rem 1rem;
+  border-top:1px solid var(--border);
+  background:var(--surface-2);
 }
-.total-preview .text-muted { font-size: 0.875rem; font-weight: 500; }
-.total-amount { font-size: 1.1rem; font-weight: 700; color: var(--primary-color); }
+.items-total-label { font-size:.8125rem; font-weight:500; color:var(--text-2); }
+.items-total-val   { font-size:.9375rem; font-weight:700; color:var(--text); }
 
-.form-actions {
-  display: flex;
-  gap: 0.75rem;
-  justify-content: flex-end;
-  margin-top: 1.25rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border-color);
+/* toolbar */
+.card-toolbar {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:.75rem 1.25rem; border-bottom:1px solid var(--border); gap:1rem;
+}
+.search-wrap { position:relative; flex:1; max-width:280px; }
+.search-ic { position:absolute; left:.625rem; top:50%; transform:translateY(-50%); color:var(--text-3); pointer-events:none; }
+.search-inp {
+  width:100%; padding:.4375rem .75rem .4375rem 2rem;
+  font-size:.8125rem; border:1px solid var(--border-2);
+  border-radius:var(--radius-md); background:var(--surface-2);
+  color:var(--text); font-family:inherit;
+  transition:border-color var(--transition), box-shadow var(--transition);
+}
+.search-inp:focus { outline:none; border-color:var(--primary); box-shadow:0 0 0 3px rgba(29,78,216,.1); background:var(--surface); }
+.search-inp::placeholder { color:var(--text-3); }
+.tbl-count { font-size:.8rem; color:var(--text-3); white-space:nowrap; }
+
+/* table */
+.row-no    { font-size:.8rem; color:var(--text-3); }
+.row-name  { font-weight:600; font-size:.9rem; }
+.row-sub   { font-size:.875rem; color:var(--text-2); }
+.row-total { font-weight:600; font-size:.9rem; }
+
+.chip {
+  display:inline-block; padding:.175rem .55rem;
+  border-radius:var(--radius-sm);
+  background:var(--surface-2); border:1px solid var(--border);
+  font-size:.775rem; font-weight:500; color:var(--text-2);
 }
 
-/* ——— Table Card ——— */
-.table-card {
-  background: var(--bg-surface);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-md);
-  overflow: hidden;
+.tbl-btn {
+  padding:.25rem .625rem; font-size:.78rem; font-weight:500;
+  border-radius:var(--radius-sm); border:1px solid var(--border-2);
+  background:var(--surface); color:var(--text-2);
+  font-family:inherit; transition:background var(--transition);
 }
-.table-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--border-color);
-  gap: 1rem;
-}
-.search-box { position: relative; flex: 1; max-width: 320px; }
-.search-icon {
-  position: absolute;
-  left: 0.75rem;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 0.9rem;
-  pointer-events: none;
-}
-.search-input {
-  width: 100%;
-  padding: 0.5rem 0.75rem 0.5rem 2.25rem;
-  font-size: 0.875rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-light);
-  color: var(--text-dark);
-  font-family: inherit;
-  transition: var(--transition);
-}
-.search-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
-  background: var(--bg-surface);
-}
-.table-meta { font-size: 0.825rem; white-space: nowrap; }
+.tbl-btn:hover { background:var(--surface-2); color:var(--text); }
+.tbl-btn-danger { border-color:var(--danger-border); color:var(--danger); background:var(--danger-light); }
+.tbl-btn-danger:hover { background:#fee2e2; }
 
-/* Badges */
-.avatar-order {
-  width: 34px; height: 34px;
-  border-radius: 8px;
-  background: rgba(245,158,11,0.1);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 1rem;
-  flex-shrink: 0;
-}
-.date-badge {
-  font-size: 0.825rem;
-  color: var(--text-muted);
-  font-weight: 500;
-}
-.count-badge {
-  display: inline-block;
-  padding: 0.2rem 0.65rem;
-  border-radius: 999px;
-  background: rgba(99,102,241,0.1);
-  color: var(--primary-color);
-  font-size: 0.775rem;
-  font-weight: 600;
-}
+/* empty / spinner */
+.empty { display:flex; flex-direction:column; align-items:center; gap:.5rem; padding:2.5rem 1rem; color:var(--text-3); font-size:.875rem; }
+.spinner { width:24px; height:24px; border:2px solid var(--border); border-top-color:var(--primary); border-radius:50%; animation:spin .7s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
 
-/* Action Buttons */
-.action-btn {
-  padding: 0.3rem 0.75rem;
-  font-size: 0.8rem;
-  font-weight: 500;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: var(--transition);
-  font-family: inherit;
+/* modal */
+.overlay {
+  position:fixed; inset:0;
+  background:rgba(15,23,42,.35);
+  backdrop-filter:blur(3px);
+  display:flex; align-items:center; justify-content:center;
+  z-index:200; padding:1rem;
 }
-.detail-btn {
-  background: rgba(16,185,129,0.08);
-  color: #10b981;
-  border-color: rgba(16,185,129,0.2);
+.modal {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius-xl);
+  box-shadow:var(--shadow-lg);
+  width:100%; max-width:520px; max-height:88vh;
+  display:flex; flex-direction:column;
+  overflow:hidden;
 }
-.detail-btn:hover { background: rgba(16,185,129,0.18); }
-.edit-btn {
-  background: rgba(99,102,241,0.08);
-  color: var(--primary-color);
-  border-color: rgba(99,102,241,0.2);
+.modal-head {
+  display:flex; justify-content:space-between; align-items:flex-start;
+  padding:1rem 1.25rem;
+  border-bottom:1px solid var(--border);
+  background:var(--surface-2);
+  flex-shrink:0;
 }
-.edit-btn:hover { background: rgba(99,102,241,0.18); }
-.delete-btn {
-  background: rgba(239,68,68,0.08);
-  color: #ef4444;
-  border-color: rgba(239,68,68,0.2);
-}
-.delete-btn:hover { background: rgba(239,68,68,0.18); }
+.modal-title { font-size:.9rem; font-weight:700; color:var(--text); margin:0 0 .15rem; }
+.modal-sub   { font-size:.78rem; color:var(--text-2); margin:0; }
+.modal-body  { padding:1.25rem; overflow-y:auto; flex:1; }
+.modal-foot  { padding:.875rem 1.25rem; border-top:1px solid var(--border); display:flex; justify-content:flex-end; flex-shrink:0; }
 
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 3rem 1rem;
+/* detail content */
+.detail-meta {
+  display:flex; gap:2rem;
+  padding:.75rem 1rem;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:var(--radius-md);
+  margin-bottom:1rem;
 }
-.empty-state p { margin: 0; font-size: 0.9rem; }
+.meta-item { display:flex; flex-direction:column; gap:.125rem; }
+.meta-key  { font-size:.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--text-3); }
+.meta-val  { font-size:.875rem; font-weight:600; color:var(--text); }
 
-/* Spinner */
-.spinner {
-  width: 32px; height: 32px;
-  border: 3px solid var(--border-color);
-  border-top-color: var(--primary-color);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
+.detail-tbl { border:1px solid var(--border); border-radius:var(--radius-md); overflow:hidden; }
+.detail-tbl table { margin:0; }
 
-/* ——— Modal ——— */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.4);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
-  padding: 1rem;
+.detail-total {
+  display:flex; justify-content:space-between; align-items:center;
+  margin-top:.875rem; padding:.75rem 1rem;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:var(--radius-md);
 }
-.modal-box {
-  background: var(--bg-surface);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);
-  width: 100%;
-  max-width: 560px;
-  max-height: 85vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-}
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid var(--border-color);
-  background: linear-gradient(135deg, rgba(99,102,241,0.05), rgba(236,72,153,0.03));
-  flex-shrink: 0;
-}
-.modal-title { font-size: 1.05rem; font-weight: 700; margin: 0 0 0.2rem; }
-.modal-sub { font-size: 0.8rem; color: var(--text-muted); margin: 0; }
-.modal-close {
-  width: 30px; height: 30px;
-  border-radius: 6px;
-  background: var(--bg-light);
-  border: 1px solid var(--border-color);
-  cursor: pointer;
-  font-size: 0.8rem;
-  display: flex; align-items: center; justify-content: center;
-  transition: var(--transition);
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-.modal-close:hover { background: rgba(239,68,68,0.1); color: #ef4444; border-color: rgba(239,68,68,0.3); }
-.modal-body { padding: 1.5rem; overflow-y: auto; flex: 1; }
-.modal-footer {
-  padding: 1rem 1.5rem;
-  border-top: 1px solid var(--border-color);
-  display: flex;
-  justify-content: flex-end;
-  flex-shrink: 0;
-}
+.detail-total span:first-child { font-size:.8125rem; font-weight:600; color:var(--text-2); }
+.detail-total-val { font-size:1rem; font-weight:700; color:var(--text); }
 
-/* Detail Info */
-.detail-info {
-  display: flex;
-  gap: 1.5rem;
-  padding: 0.875rem 1rem;
-  background: var(--bg-light);
-  border-radius: var(--radius-md);
-  margin-bottom: 1.25rem;
-}
-.detail-info-item { display: flex; flex-direction: column; gap: 0.15rem; }
-.detail-label { font-size: 0.75rem; color: var(--text-muted); font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; }
-.detail-value { font-size: 0.9rem; font-weight: 600; }
+/* transitions */
+.drop-enter-active, .drop-leave-active { transition:all .2s ease; }
+.drop-enter-from, .drop-leave-to { opacity:0; transform:translateY(-8px); }
 
-.detail-table-wrap { border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--border-color); }
-.detail-table-wrap table { margin: 0; }
-
-.qty-chip {
-  display: inline-block;
-  padding: 0.15rem 0.5rem;
-  background: rgba(99,102,241,0.1);
-  color: var(--primary-color);
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.modal-total {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 1rem;
-  padding: 0.875rem 1rem;
-  background: linear-gradient(135deg, rgba(99,102,241,0.08), rgba(236,72,153,0.05));
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(99,102,241,0.15);
-}
-.modal-total span:first-child { font-size: 0.875rem; font-weight: 600; color: var(--text-muted); }
-.modal-total-amount { font-size: 1.2rem; font-weight: 800; color: var(--primary-color); }
-
-/* Transitions */
-.slide-down-enter-active, .slide-down-leave-active { transition: all 0.3s ease; }
-.slide-down-enter-from, .slide-down-leave-to { opacity: 0; transform: translateY(-12px); }
-
-.modal-fade-enter-active, .modal-fade-leave-active { transition: all 0.25s ease; }
-.modal-fade-enter-from, .modal-fade-leave-to { opacity: 0; }
-.modal-fade-enter-from .modal-box, .modal-fade-leave-to .modal-box { transform: scale(0.96) translateY(8px); }
+.modal-fade-enter-active, .modal-fade-leave-active { transition:opacity .2s ease; }
+.modal-fade-enter-from, .modal-fade-leave-to { opacity:0; }
+.modal-fade-enter-from .modal, .modal-fade-leave-to .modal { transform:scale(.97) translateY(6px); transition:transform .2s ease; }
 </style>
