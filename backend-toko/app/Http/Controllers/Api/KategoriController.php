@@ -75,6 +75,14 @@ class KategoriController extends Controller
             if (! $kategori) {
                 return response()->json(['status' => false, 'message' => 'data kategori tidak ditemukan'], 404);
             }
+
+            if ($kategori->produk()->exists()) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'Kategori tidak dapat dihapus karena masih digunakan oleh produk.',
+                ], 422);
+            }
+
             $kategori->delete();
             return response()->json(['status' => true, 'message' => 'data kategori berhasil dihapus'], 200);
         } catch (Exception $e) {

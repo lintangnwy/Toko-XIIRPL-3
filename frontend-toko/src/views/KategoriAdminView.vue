@@ -62,9 +62,9 @@ const hapusKategori = async (id) => {
   if (confirm('Yakin ingin menghapus kategori ini?')) {
     try {
       await api.delete(`/kategori/${id}`)
-      fetchKategoris()   // Refresh data!
+      await fetchKategoris()   // Refresh data!
     } catch (error) {
-      alert("Gagal menghapus kategori")
+      alert(error.response?.data?.message || "Gagal menghapus kategori")
     }
   }
 }
