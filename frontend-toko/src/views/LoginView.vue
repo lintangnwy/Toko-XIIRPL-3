@@ -1,11 +1,13 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import api from '../utils/api'
+import api from '../utils/api.js'
 
 const router = useRouter()
-const email = ref('')
-const password = ref('')
+
+// Default isi email & password
+const email = ref('admin@gmail.com')
+const password = ref('password')
 const errorMsg = ref('')
 const loading = ref(false)
 
@@ -16,18 +18,13 @@ const login = async () => {
   try {
     const response = await api.post('/login', {
       email: email.value,
-      password: password.value
+      password: password.value,
     })
 
-    // Asumsi API mengembalikan { token: '...' }
-    if (response.data.token) {
-      localStorage.setItem('token', response.data.token)
-      router.push('/admin')   // Redirect ke dashboard admin
-    } else {
-      errorMsg.value = "Login gagal. Token tidak diterima."
-    }
+    localStorage.setItem('token', response.data.token)
+    router.push('/admin')
   } catch (error) {
-    errorMsg.value = error.response?.data?.message || "Email atau password salah."
+    errorMsg.value = error.response?.data?.message || 'Email atau password salah.'
   } finally {
     loading.value = false
   }
@@ -49,12 +46,24 @@ const login = async () => {
       <form @submit.prevent="login">
         <div class="form-group">
           <label class="form-label">Email Address</label>
-          <input type="email" v-model="email" class="form-control" required placeholder="admin@example.com">
+          <input 
+            type="email" 
+            v-model="email" 
+            class="form-control" 
+            required 
+            placeholder="admin@example.com"
+          >
         </div>
 
         <div class="form-group" style="margin-bottom: 2rem;">
           <label class="form-label">Password</label>
-          <input type="password" v-model="password" class="form-control" required placeholder="••••••••">
+          <input 
+            type="password" 
+            v-model="password" 
+            class="form-control" 
+            required 
+            placeholder="••••••••"
+          >
         </div>
 
         <button type="submit" class="btn btn-primary w-100" :disabled="loading">
@@ -91,7 +100,7 @@ const login = async () => {
 
 .alert {
   padding: 0.75rem 1rem;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-md, 8px);
   margin-bottom: 1.5rem;
   font-size: 0.875rem;
 }

@@ -43,9 +43,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/pesanan/{id}', [PesananController::class, 'update']);
     Route::delete('/pesanan/{id}', [PesananController::class, 'destroy']);
 
+});
+
+Route::prefix('public')->group(function () {
     Route::get('/produk', [PublicController::class, 'produk']);
     Route::get('/produk/{id}', [PublicController::class, 'detailProduk']);
     Route::get('/kategori', [PublicController::class, 'kategori']);
     Route::get('/kategori/{id}/produk', [PublicController::class, 'produkByKategori']);
     Route::get('/search', [PublicController::class, 'search']);
-});
+
+    });

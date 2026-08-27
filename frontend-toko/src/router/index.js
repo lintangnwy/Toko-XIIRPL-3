@@ -5,7 +5,7 @@ import DetailProduk from '../views/DetailProduk.vue'
 import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import ProdukAdminView from '../views/ProdukAdminView.vue'
-import KategoriAdminView from '../views/KategoriAdminview.vue'
+import KategoriAdminView from '../views/KategoriAdminView.vue'
 
 const router = createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
